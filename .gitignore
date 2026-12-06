@@ -4,12 +4,16 @@ node_modules/
 Thumbs.db
 
 # 口径库的派生数据：随时可删，删了 canon_check 会重建。
-.dsh/canon-keeper/index.json
-.dsh/canon-keeper/.lock
-.dsh/canon-keeper/entries/*.tmp-*
+.dsh/dsh-canon-keeper/index.json
+.dsh/dsh-canon-keeper/.lock
+.dsh/dsh-canon-keeper/entries/*.tmp-*
 
 # 运行时审计流水：记录的是本地核验动作，不进版本库。
-.dsh/canon-keeper/audit.jsonl
+.dsh/dsh-canon-keeper/audit.jsonl
+
+# 旧代际目录（0.6 起迁到 .dsh/dsh-canon-keeper），只在本机留作备份，不进版本库。
+.dsh/canon-keeper/
+canon/
 
 # codegraph 本地索引，各机器自行 init。
 .codegraph/

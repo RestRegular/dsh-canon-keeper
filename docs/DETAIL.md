@@ -15,8 +15,8 @@ lib/store.js          分文件条目 + 锁 + 审计 + 派生索引
 lib/ops.js            共用操作层（工具 / CLI / 面板的唯一入口）
 lib/tools.js          7 个 Agent 工具定义
 bin/canon-keeper.mjs  CLI 薄壳
-test/smoke.mjs        纯逻辑测试（35 项）
-test/host.mjs         宿主装配测试（10 项）
+test/smoke.mjs        纯逻辑测试（42 项）
+test/host.mjs         宿主装配测试（17 项）
 ```
 
 分层是一条硬线：**`lib/ops.js` 之上的任何东西都只做参数校验与文本渲染**。工具、CLI、将来的面板都必须走同一套 `ops`，否则「面板能改、工具改不了」这类分叉会立刻出现。

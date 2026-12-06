@@ -1,6 +1,6 @@
 ---
 name: canon-keeper
-description: Use when a project keeps a canon library (a `.dsh/canon-keeper/` directory of numbered entries such as D-001 / R-002) and you need to register, pin, re-verify, or audit the key facts that documents keep citing — decisions, rules, fixed values, terminology. Covers the versioned marker syntax for every file format, when to use each of the seven `canon_*` tools, and what the verifier actually checks.
+description: Use when a project keeps a canon library (a `.dsh/dsh-canon-keeper/` directory of numbered entries such as D-001 / R-002) and you need to register, pin, re-verify, or audit the key facts that documents keep citing — decisions, rules, fixed values, terminology. Covers the versioned marker syntax for every file format, when to use each of the seven `canon_*` tools, and what the verifier actually checks.
 ---
 
 # 口径守护（canon-keeper）
@@ -76,13 +76,14 @@ description: Use when a project keeps a canon library (a `.dsh/canon-keeper/` di
 ## 存储与安全
 
 ```
-.dsh/canon-keeper/
+.dsh/dsh-canon-keeper/
   entries/<ID>.json   权威数据，纳入 git
   audit.jsonl         追加式审计，纳入 git
   index.json          派生索引，可删
   .lock               跨进程写锁
 ```
 
+- 旧代际目录（`.dsh/canon-keeper/`、更早的 `canon/`）在首次使用时被自动**复制**进来，旧目录保留作备份；同名条目以新库为准。
 - 任何条目文件解析失败 → 所有写操作报 `STORE_UNREADABLE`，**绝不从空库起**（那会让全部标记变悬空，且 id 被复用）。
 - 索引坏了直接删，会自动重建。
 - 扫描永远只读，不改文档。补钉是显式操作。

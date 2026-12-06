@@ -701,6 +701,67 @@ await test('自定义 storeDir 不触发迁移', async () => {
   assert.equal(result.reason, 'custom-store-dir');
 });
 
+/**
+ * 造一条最小可用的旧库条目。
+ * @param {string} statement 正文。
+ * @returns {object} 条目。
+ */
+function legacyEntry(statement) {
+  return {
+    id: 'D-001', kind: 'decision', title: statement, statement,
+    aliases: [], deprecatedPhrases: [], tags: [], rev: 1,
+    supersededBy: null, createdAt: 1, updatedAt: 1,
+    history: [{ seq: 1, rev: 1, change: 'add', at: 1, actor: 'test', note: statement, statement, aliases: [] }],
+  };
+}
+
+await test('上一代默认目录 .dsh/canon-keeper 也会迁到 .dsh/dsh-canon-keeper', async () => {
+  const dir = await makeWorkspace();
+  const prevEntries = path.join(dir, '.dsh', 'canon-keeper', 'entries');
+  await fs.mkdir(prevEntries, { recursive: true });
+  await fs.writeFile(path.join(prevEntries, 'D-001.json'), `${JSON.stringify(legacyEntry('上一代目录里的值'), null, 2)}\n`, 'utf8');
+
+  const ops = new CanonOps({ cwd: dir, storeDir: defaultStoreDir(dir) });
+  await ops.ensure();
+  assert.equal(ops.store.get('D-001').statement, '上一代目录里的值');
+  assert.ok(await fs.stat(path.join(prevEntries, 'D-001.json')), '上一代目录必须保留');
+});
+
+await test('两代旧库并存时逐代合并，且新库同名条目优先', async () => {
+  const dir = await makeWorkspace();
+  const prevEntries = path.join(dir, '.dsh', 'canon-keeper', 'entries');
+  const oldestEntries = path.join(dir, 'canon', 'entries');
+  await fs.mkdir(prevEntries, { recursive: true });
+  await fs.mkdir(oldestEntries, { recursive: true });
+  // 上一代有 D-001，最早一代有 D-001（旧值）与 R-001（只在最早一代出现）。
+  await fs.writeFile(path.join(prevEntries, 'D-001.json'), `${JSON.stringify(legacyEntry('上一代的值'), null, 2)}\n`, 'utf8');
+  await fs.writeFile(path.join(oldestEntries, 'D-001.json'), `${JSON.stringify(legacyEntry('最早一代的旧值'), null, 2)}\n`, 'utf8');
+  await fs.writeFile(path.join(oldestEntries, 'R-001.json'), `${JSON.stringify({
+    ...legacyEntry('最早一代独有的规则'), id: 'R-001', kind: 'rule',
+  }, null, 2)}\n`, 'utf8');
+
+  const ops = new CanonOps({ cwd: dir, storeDir: defaultStoreDir(dir) });
+  await ops.ensure();
+  assert.equal(ops.store.list().length, 2, '两代旧库的条目都应迁入');
+  assert.equal(ops.store.get('D-001').statement, '上一代的值', '同一 id 保留较新那一代的值');
+  assert.equal(ops.store.get('R-001').statement, '最早一代独有的规则', '更老一代独有的条目不能丢');
+  const audit = await ops.store.readAudit();
+  assert.equal(audit.filter((e) => e.op === 'migrate-store').length, 1, '两代合并只记一条迁移审计');
+});
+
+await test('目标已有条目时迁移不做任何事（reason=target-up-to-date）', async () => {
+  const dir = await makeWorkspace();
+  const prevEntries = path.join(dir, '.dsh', 'canon-keeper', 'entries');
+  await fs.mkdir(prevEntries, { recursive: true });
+  await fs.writeFile(path.join(prevEntries, 'D-001.json'), `${JSON.stringify(legacyEntry('旧值'), null, 2)}\n`, 'utf8');
+
+  const ops = new CanonOps({ cwd: dir, storeDir: defaultStoreDir(dir) });
+  await ops.ensure();
+  const second = await ops.migrateLegacyStore();
+  assert.equal(second.migrated, false);
+  assert.equal(second.reason, 'target-up-to-date');
+});
+
 // ---------------------------------------------------------------------------
 process.stdout.write('\nsummary\n');
 process.stdout.write(`  ${passed} passed, ${failed} failed\n`);
