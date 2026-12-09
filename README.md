@@ -112,6 +112,11 @@ npx dsh-canon-keeper repoint D-001 D-007 --paths docs/a.md,docs/b.md --apply  # 
 
 **info（提示）**：`TEXT_CHANGED` 已对齐但段落变了 · `UNMARKED_MENTION` 提到却没标记 · `ORPHAN` 没有任何引用
 
+`TEXT_CHANGED` 的含义只有一句：标记版本已经跟上了，但**这一段文字和上次核验时不一样**。
+它不判对错，只提醒你重新表态 —— 段落该跟着口径改就改文并重钉版本；只是补标、排版这类
+无关编辑，用 `canon_resolve` 记一条 `confirmed` 说明理由即可消掉（空 note 会被拒）。
+补标本身不产生这条提示：标记对段落哈希是中性的，同一段落补标记前后哈希一致。
+
 历史类文档（`docs/handover/**`、`CHANGELOG.md`，或 front matter 里 `canon_historical: true`）的 warn 一律降级为 info。
 
 ## 存储与容错

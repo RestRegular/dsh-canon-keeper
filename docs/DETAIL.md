@@ -51,6 +51,21 @@ rescan()  ← 每个对外操作的第一步，绝不基于过期索引回答
 1. **存哈希集合，不是单个哈希。** 同一文档可能多处引用同一口径，单值会让后一处覆盖前一处，导致前一处改文被误判成「没变」。
 2. **只建不改。** `rescan()` 只给「还没有基线」的引用建基线；已存在的基线**绝不能**在这里追加新哈希。否则每次扫描都会把「段落变了」悄悄认成「没变」，`TEXT_CHANGED` 与 `resolve` 的 `TEXT_UNCHANGED` 校验同时失效 —— 这正是「把未核验状态洗成已核验」的那类 bug。基线只在 `canon_resolve` 通过时更新。
 
+### 唯一的例外：补标
+
+上面第 2 条有一个精确的例外，判断在 `rescan()` 的 `pinnedJustNow()`。三种现象在表面上
+一样（段落哈希不在基线里），成因不同，处理也该不同：
+
+| 现象 | 判据 | 处理 |
+|---|---|---|
+| **补标**：文字没动，只是这次才在这个位置钉了标记 | 该段落按剥标记后的文本上一轮就存在于这个文件；上一轮这段里没有这个条目的标记 | 收进基线，不报 |
+| **改文**：段落是改写出来的 | 段落文本上一轮不存在 | 报 `TEXT_CHANGED`，等人判断 |
+| **首次扫描** | 该 `条目+文件` 还没有基线 | 建基线 |
+
+判据全部读**磁盘上已落盘的旧索引**（`index.files[file].paragraphHashes`），不是本轮
+增量缓存 —— 否则加一次 `--force` 就等于把所有补标重新当成漂移报一遍。没有旧索引
+（首次运行、旧格式索引）时一律按「改文」处理，宁可多报。
+
 ## 标记
 
 `lib/marker.js` 里**生成**按扩展名选样式，**识别**对所有已知样式都生效。刻意宽松：在 `.md` 里写了 rst 注释也能认出来，漏检比误检更糟。
@@ -68,15 +83,26 @@ renderMarker('D-001', null, 'html')  // '<!-- canon:D-001 -->'  UNPINNED
 ## 段落哈希
 
 ```js
-hash = sha1Short(normalizeForHash(stripMarkers(paragraphText)))
+hash = sha1Short(normalizeForHash(stripMarkerShells(paragraphText)))
 ```
 
-- 先 `stripMarkers` 去掉所有标记 → 改标记版本不会让哈希变，否则每次补钉都像「改了文」。
+- 先 `stripMarkerShells` 去掉**整条标记连注释外壳** → 改标记版本、补标记都不会让哈希变。
+  这里曾经用的是 `stripMarkers`，它只抹 `canon:ID@rN` 本体，`<!-- -->` 的空壳留在段落
+  文本里，于是「补一次标记」被算成「改了一段文字」，`TEXT_CHANGED` 满地假阳性。
+  抹成**空串**而不是空格，否则 `正文<!-- … -->一句话` 与 `正文一句话` 仍算两个哈希。
 - 再折叠空白 + 拉丁小写 → 排版调整不算改动。
 
 用段落哈希而不是固定 ±60 字窗口：窗口会把邻近段落的编辑误算成本段漂移。
 
-标记独占一行时，归属其后的第一个非空段落（`parseDocument` 里 `paragraphs.find(item => item.start > i)`）。
+段落归属由 `paragraphForMarkerLine()` 统一判定，扫描器与面板共用同一个函数：
+
+- 先看标记**自己所在的那一块**有没有正文（`paragraph.text !== ''`）；
+- 有 → 就是这一块（行尾标记、或者标记独占一行但紧贴正文）；
+- 没有（标记独占一行、且与正文之间隔了空行）→ 归属其后第一个有正文的块。
+
+判空必须用 `isMarkerOnlyLine()`，它连外壳一起抹：「只做 `stripMarkers(...).trim() === ''`」
+在 `<!-- canon:D-001@r1 -->` 上永远为假 —— 标记会被当成行内标记，绑到一个只有外壳的
+段落上，真正的正文反而没人约束。
 
 ## rev 与 change
 
@@ -154,6 +180,7 @@ hash = sha1Short(normalizeForHash(stripMarkers(paragraphText)))
 ## 测试
 
 - `test/smoke.mjs`：纯逻辑，不加载宿主。覆盖 rev 语义、标记解析（含代码块）、段落哈希、UNPINNED 不算覆盖率、`--fix-pins` 只补 r1、resolve 三条拒绝路径、repoint 不钉版本、坏档拒写、`DUPLICATE_ID` / `ID_COLLISION`、历史降级、增量缓存、局部重扫不裁索引。
+- 其中两条是给「补标不应产生噪音」兜底的：`段落哈希：标记外壳不留在文本里` 逐个排版断言哈希与无标记时一致且 `-->` / `[[` / `{/*` 不漏进段落文本；`标记一律绑到它约束的正文段落` 断言行尾、独占一行、空行隔开三种排版都绑到同一段正文而不是标记壳。
 - `test/host.mjs`：需要 `--import ./test/register-stub.mjs`，把 `@deepseek-ai/dsh-tools` 换成 `test/stub-tools.mjs`。覆盖 Config 描述符（每个节点必须有 `meta.volatile`，否则桌面欢迎页的 settings 请求会抛错）、7 个工具注册、参数 schema 形状、真实工作区里的完整链路、错误翻成可读文本、工作区之间互不干扰。
 
 ## 改代码时的雷区

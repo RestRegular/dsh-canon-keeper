@@ -28,7 +28,7 @@ import {
   renderMarker,
   styleFor,
 } from '../lib/marker.js';
-import { parseDocument } from '../lib/scan.js';
+import { normalizeScanConfig, parseDocument, scanText } from '../lib/scan.js';
 import { globToRegExp, matchesAny, similarity } from '../lib/util.js';
 
 let passed = 0;
@@ -176,6 +176,52 @@ await test('段落哈希：标记不影响哈希，空白不影响哈希', () =>
   assert.equal(a.paragraphs[0].hash, b.paragraphs[0].hash);
   const c = parseDocument('正文内容改了 <!-- canon:D-001@r1 --> 结束');
   assert.notEqual(a.paragraphs[0].hash, c.paragraphs[0].hash);
+});
+
+await test('段落哈希：标记外壳不留在文本里（补标不改哈希）', () => {
+  // 曾经的 bug：只抹 `canon:ID@rN` 本体，`<!-- -->` 留在段落文本里，
+  // 于是「补一次标记」被算成「改了一段文字」，TEXT_CHANGED 满地假阳性。
+  const plain = parseDocument('正文：超时 8 秒。');
+  const layouts = [
+    '正文：超时 8 秒。<!-- canon:D-001@r1 -->',
+    '正文<!-- canon:D-001@r1 -->：超时 8 秒。',
+    '<!-- canon:D-001@r1 -->\n正文：超时 8 秒。',
+    '<!-- canon:D-001@r1 -->\n\n正文：超时 8 秒。',
+    '正文：超时 8 秒。[[canon:D-001@r1]]',
+    '正文：超时 8 秒。{/* canon:D-001@r1 */}',
+  ];
+  for (const layout of layouts) {
+    const { paragraphs } = parseDocument(layout);
+    const hashes = paragraphs.map((item) => item.hash);
+    assert.ok(
+      hashes.includes(plain.paragraphs[0].hash),
+      `排版「${layout}」不应改变正文段落哈希，实际：${JSON.stringify(paragraphs.map((item) => item.text))}`,
+    );
+    for (const text of paragraphs.map((item) => item.text)) {
+      assert.ok(!text.includes('-->') && !text.includes('[[') && !text.includes('{/*'), `标记外壳漏进了段落文本：${text}`);
+    }
+  }
+});
+
+await test('标记一律绑到它约束的正文段落，不绑到标记壳', () => {
+  const entries = [{ id: 'D-001', kind: 'decision', statement: 'x', rev: 1, aliases: [], deprecatedPhrases: [] }];
+  const entriesById = new Map(entries.map((entry) => [entry.id, entry]));
+  const options = {
+    entriesById,
+    aliases: [],
+    deprecated: [],
+    config: normalizeScanConfig({}),
+    historical: false,
+  };
+  for (const layout of [
+    '正文：超时 8 秒。<!-- canon:D-001@r1 -->',
+    '<!-- canon:D-001@r1 -->\n正文：超时 8 秒。',
+    '<!-- canon:D-001@r1 -->\n\n正文：超时 8 秒。',
+  ]) {
+    const { refs } = scanText('d.md', layout, options);
+    assert.equal(refs.length, 1);
+    assert.equal(refs[0].paragraphText, '正文：超时 8 秒。', `归属错了：${refs[0].paragraphText}`);
+  }
 });
 
 await test('标记独占一行时归属其后段落', () => {
